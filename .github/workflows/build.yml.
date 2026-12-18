@@ -1,0 +1,161 @@
+name: Build APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Trouver le fichier HTML
+        run: |
+          f=$(ls *.html 2>/dev/null | head -n1)
+          test -n "$f" || (echo "Aucun fichier .html a la racine du depot" && exit 1)
+          [ "$f" = "index.html" ] || cp "$f" index.html
+      - name: Generer le projet Android
+        run: |
+          set -e
+          cat > settings.gradle <<'CALCEOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          rootProject.name = "CalcStudio"
+          include(":app")
+          CALCEOF
+          cat > build.gradle <<'CALCEOF'
+          plugins { id 'com.android.application' version '8.5.2' apply false }
+          CALCEOF
+          cat > gradle.properties <<'CALCEOF'
+          org.gradle.jvmargs=-Xmx2g
+          android.useAndroidX=true
+          android.nonTransitiveRClass=true
+          CALCEOF
+          mkdir -p app
+          cat > app/build.gradle <<'CALCEOF'
+          plugins { id 'com.android.application' }
+          android {
+              namespace 'com.calcstudio.pro'
+              compileSdk 34
+              defaultConfig {
+                  applicationId 'com.calcstudio.pro'
+                  minSdk 24
+                  targetSdk 34
+                  versionCode 1
+                  versionName '1.0'
+              }
+              buildTypes { release { minifyEnabled false } }
+              compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+          }
+          dependencies { implementation 'androidx.webkit:webkit:1.11.0' }
+          CALCEOF
+          mkdir -p app/src/main
+          cat > app/src/main/AndroidManifest.xml <<'CALCEOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET" />
+              <application
+                  android:allowBackup="false"
+                  android:icon="@drawable/ic_launcher"
+                  android:label="CalcStudio PRO"
+                  android:theme="@style/AppTheme">
+                  <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          CALCEOF
+          mkdir -p app/src/main/java/com/calcstudio/pro
+          cat > app/src/main/java/com/calcstudio/pro/MainActivity.java <<'CALCEOF'
+          package com.calcstudio.pro;
+
+          import android.app.Activity;
+          import android.graphics.Color;
+          import android.os.Bundle;
+          import android.webkit.WebResourceRequest;
+          import android.webkit.WebResourceResponse;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+
+          import androidx.webkit.WebViewAssetLoader;
+
+          public class MainActivity extends Activity {
+              private WebView web;
+
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  getWindow().setStatusBarColor(Color.parseColor("#0e1116"));
+                  getWindow().setNavigationBarColor(Color.parseColor("#0e1116"));
+                  web = new WebView(this);
+                  web.setBackgroundColor(Color.parseColor("#0e1116"));
+                  setContentView(web);
+
+                  final WebViewAssetLoader loader = new WebViewAssetLoader.Builder()
+                .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
+                .build();
+
+                  WebSettings s = web.getSettings();
+                  s.setJavaScriptEnabled(true);
+                  s.setDomStorageEnabled(true);
+                  s.setAllowFileAccess(false);
+                  s.setAllowContentAccess(false);
+
+                  web.setWebViewClient(new WebViewClient() {
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                return loader.shouldInterceptRequest(request.getUrl());
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                // Aucune navigation hors de l'appli.
+                return !"appassets.androidplatform.net".equals(request.getUrl().getHost());
+            }
+                  });
+                  web.loadUrl("https://appassets.androidplatform.net/assets/index.html");
+              }
+
+              @Override
+              protected void onDestroy() {
+                  if (web != null) web.destroy();
+                  super.onDestroy();
+              }
+          }
+          CALCEOF
+          mkdir -p app/src/main/res/values
+          cat > app/src/main/res/values/styles.xml <<'CALCEOF'
+          <resources>
+              <style name="AppTheme" parent="@android:style/Theme.Material.NoActionBar">
+                  <item name="android:windowBackground">@android:color/black</item>
+              </style>
+          </resources>
+          CALCEOF
+          mkdir -p app/src/main/res/drawable
+          cat > app/src/main/res/drawable/ic_launcher.xml <<'CALCEOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+              <path android:fillColor="#0E1116" android:pathData="M0,0h108v108h-108z" />
+              <path android:fillColor="#FBBF24" android:pathData="M30,30h48v48h-48z" />
+              <path android:fillColor="#0E1116" android:pathData="M38,38h32v10h-32z" />
+              <path android:fillColor="#0E1116" android:pathData="M38,54h8v8h-8zM50,54h8v8h-8zM62,54h8v8h-8zM38,66h8v6h-8zM50,66h8v6h-8zM62,66h8v6h-8z" />
+          </vector>
+          CALCEOF
+          mkdir -p app/src/main/assets && cp index.html app/src/main/assets/index.html
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.7' }
+      - run: gradle assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CalcStudio-PRO-apk
+          path: app/build/outputs/apk/debug/*.apk

@@ -151,7 +151,8 @@ jobs:
           mkdir -p app/src/main/assets && cp index.html app/src/main/assets/index.html
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '17' }
-      - uses: android-actions/setup-android@v3
+      - name: Licences Android
+        run: yes | sdkmanager --licenses > /dev/null || true
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.7' }
       - run: gradle assembleDebug --no-daemon
@@ -159,3 +160,4 @@ jobs:
         with:
           name: CalcStudio-PRO-apk
           path: app/build/outputs/apk/debug/*.apk
+
